@@ -94,9 +94,28 @@ export class AuthRepository {
    * Invita un nuevo usuario enviándole instrucciones por correo (Requisitos 7 y 11)
    */
   static async inviteUser(email, role) {
+    const redirectUrl = `${window.location.origin}${window.location.pathname}`;
+
     const { data, error } = await supabase.rpc('invitar_usuario_admin', {
       p_email: email,
-      p_role: role
+      p_role: role,
+      p_redirect_to: redirectUrl
+    });
+
+    if (error) {
+      console.error('Error al ejecutar invitar_usuario_admin:', error);
+      throw error;
+    }
+
+    return data;
+  }
+
+  /**
+   * Actualiza la contraseña del usuario (para primer inicio tras invitación o restablecimiento)
+   */
+  static async updatePassword(newPassword) {
+    const { data, error } = await supabase.auth.updateUser({
+      password: newPassword
     });
     if (error) throw error;
     return data;

@@ -20,6 +20,7 @@ import { AuthService } from './business/authService.js';
 import { WasteRepository } from './data/wasteRepository.js';
 import { ReportService } from './business/reportService.js';
 import { AlertService } from './business/alertService.js';
+import { supabase } from './data/supabaseClient.js';
 
 document.addEventListener('DOMContentLoaded', async () => {
   let currentNav = 'nav-dashboard';
@@ -68,7 +69,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         async (email, role) => {
           try {
             await AuthService.createNewUser(email, role);
-            alert(`Invitación enviada con éxito a ${email} con el rol "${role}".`);
+            alert(`✅ Invitación enviada por correo electrónico a ${email} con el rol "${role}".\n\nEl usuario recibirá un mensaje con las instrucciones y el enlace para configurar su contraseña.`);
             await loadAndRenderUsers();
           } catch (err) {
             console.error('Error al invitar usuario:', err);
@@ -190,6 +191,94 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     await AuthService.resetPassword(resetEmail);
     feedbackMsg.classList.remove('hidden');
+  });
+
+  // Detección de enlace de Invitación por Correo o Recuperación (Requisitos 8 y 11)
+  const setPasswordForm = document.getElementById('auth-set-password-form');
+  const setPasswordError = document.getElementById('set-password-error');
+  const newPasswordInput = document.getElementById('new-password');
+  const confirmPasswordInput = document.getElementById('confirm-password');
+
+  const checkInviteOrRecoveryHash = () => {
+    const hash = window.location.hash || '';
+    return hash.includes('type=invite') || hash.includes('type=recovery');
+  };
+
+  const showSetPasswordScreen = () => {
+    loginForm?.classList.add('hidden');
+    resetForm?.classList.add('hidden');
+    setPasswordForm?.classList.remove('hidden');
+    toggleLoginModal(true);
+    if (window.lucide) window.lucide.createIcons();
+  };
+
+  if (checkInviteOrRecoveryHash()) {
+    showSetPasswordScreen();
+  }
+
+  // Escuchar cambios de estado de autenticación (invitación o recuperación por enlace de correo)
+  supabase.auth.onAuthStateChange(async (event, session) => {
+    if (event === 'PASSWORD_RECOVERY' || (session && checkInviteOrRecoveryHash())) {
+      showSetPasswordScreen();
+    }
+  });
+
+  // Evento Guardar Contraseña para usuario invitado por primera vez (Requisito 11)
+  setPasswordForm?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const newPass = newPasswordInput?.value || '';
+    const confirmPass = confirmPasswordInput?.value || '';
+
+    if (newPass.length < 6) {
+      setPasswordError.textContent = 'La contraseña debe contener al menos 6 caracteres.';
+      setPasswordError.classList.remove('hidden');
+      return;
+    }
+
+    if (newPass !== confirmPass) {
+      setPasswordError.textContent = 'Las contraseñas no coinciden. Verifíquelas.';
+      setPasswordError.classList.remove('hidden');
+      return;
+    }
+
+    try {
+      setPasswordError.classList.add('hidden');
+      await AuthService.setPassword(newPass);
+
+      // Limpiar el hash de la URL
+      if (window.history.replaceState) {
+        window.history.replaceState(null, null, window.location.pathname);
+      }
+
+      const { data: { user } } = await supabase.auth.getUser();
+      const role = await AuthService.getUserRole(user.id);
+      applyRolePermissions(user, role);
+
+      toggleLoginModal(false);
+      showDashboardSkeleton();
+
+      if (role === 'Administrador') {
+        const count = await AuthService.getPendingRequestsCount();
+        updateRequestsBadge(count);
+      }
+
+      cachedMetrics = await WasteRepository.getDashboardMetrics(getCurrentLocation());
+      renderDashboard(currentWasteFilter, cachedMetrics);
+
+      alert('¡Contraseña establecida con éxito! Tu cuenta ha sido activada.');
+    } catch (err) {
+      console.error('Error al guardar contraseña:', err);
+      setPasswordError.textContent = `Error: ${err.message || 'No se pudo guardar la contraseña'}`;
+      setPasswordError.classList.remove('hidden');
+    }
+  });
+
+  // Cerrar Sesión desde el avatar/botón de perfil
+  document.getElementById('user-profile-btn')?.addEventListener('click', async () => {
+    if (confirm('¿Deseas cerrar tu sesión?')) {
+      await AuthService.logout();
+      window.location.reload();
+    }
   });
 
   // Evento para alternar entre ubicaciones rotativas (Laboratorios / Biblioteca - Requisito Adicional 1)

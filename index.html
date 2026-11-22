@@ -217,6 +217,32 @@
         Volver al inicio de sesión
       </button>
     </form>
+
+    <!-- Formulario Establecer Contraseña por Primera Vez (Para usuarios invitados por correo - Requisito 11) -->
+    <form id="auth-set-password-form" class="space-y-4 hidden">
+      <div class="p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-emerald-800 text-xs">
+        <p class="font-bold flex items-center gap-1.5 text-emerald-900">
+          <i data-lucide="mail-check" class="w-4 h-4 text-emerald-600"></i> ¡Invitación Recibida!
+        </p>
+        <p class="mt-1 text-emerald-700">Por favor, establece tu contraseña para activar tu cuenta e ingresar al sistema RecySense.</p>
+      </div>
+
+      <div>
+        <label class="block text-xs font-semibold text-gray-700 uppercase tracking-wider mb-1">Nueva Contraseña</label>
+        <input type="password" id="new-password" required minlength="6" placeholder="Mínimo 6 caracteres" class="w-full px-4 py-2.5 rounded-lg border border-gray-300 focus:ring-2 focus:ring-emerald-500 focus:outline-none text-sm">
+      </div>
+
+      <div>
+        <label class="block text-xs font-semibold text-gray-700 uppercase tracking-wider mb-1">Confirmar Contraseña</label>
+        <input type="password" id="confirm-password" required minlength="6" placeholder="Repite la contraseña" class="w-full px-4 py-2.5 rounded-lg border border-gray-300 focus:ring-2 focus:ring-emerald-500 focus:outline-none text-sm">
+      </div>
+
+      <div id="set-password-error" class="hidden text-xs p-2.5 rounded-lg bg-red-50 text-red-700 border border-red-200"></div>
+
+      <button type="submit" id="btn-save-password" class="w-full py-2.5 bg-emerald-600 text-white font-medium rounded-lg hover:bg-emerald-700 text-sm shadow-md flex items-center justify-center gap-1.5">
+        <i data-lucide="key" class="w-4 h-4"></i> Guardar Contraseña e Ingresar
+      </button>
+    </form>
    </div>
   </div>
 </body>

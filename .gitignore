@@ -6,9 +6,11 @@ Thumbs.db
 
 # Variables de entorno y claves secretas
 Js.config.local.json
-config.json
+js.config.json
 
 # Logs y temporales
 *.log
 npm-debug.log*
+
+/supabase_invitation_setup.sql
 

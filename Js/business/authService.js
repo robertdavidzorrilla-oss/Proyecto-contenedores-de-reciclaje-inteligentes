@@ -20,6 +20,22 @@ export class AuthService {
   }
 
   /**
+   * Cierra la sesión activa
+   */
+  static async logout() {
+    this.currentUser = null;
+    this.currentRole = 'Usuario Común';
+    return await AuthRepository.logout();
+  }
+
+  /**
+   * Obtiene el rol de un usuario
+   */
+  static async getUserRole(userId) {
+    return await AuthRepository.getUserRole(userId);
+  }
+
+  /**
    * Envía correo de restablecimiento con respuesta genérica (Requisito 8)
    */
   static async resetPassword(email) {
@@ -41,6 +57,13 @@ export class AuthService {
       throw new Error('Acceso no autorizado: Solo administradores pueden registrar usuarios.');
     }
     return await AuthRepository.inviteUser(email, role);
+  }
+
+  /**
+   * Establece o actualiza la contraseña del usuario (primer ingreso tras invitación o restablecimiento)
+   */
+  static async setPassword(newPassword) {
+    return await AuthRepository.updatePassword(newPassword);
   }
 
   /**
