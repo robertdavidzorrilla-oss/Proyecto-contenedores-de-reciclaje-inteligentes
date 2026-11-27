@@ -50,17 +50,20 @@ export class AuthService {
   }
 
   /**
-   * Registrar/Invitar nuevo usuario desde panel admin (Requisito 7)
+   * Registrar/Agregar nuevo usuario desde panel admin (Requisito 7)
    */
-  static async createNewUser(email, role) {
+  static async createNewUser(email, password, role) {
     if (!this.isAdmin()) {
-      throw new Error('Acceso no autorizado: Solo administradores pueden registrar usuarios.');
+      throw new Error('Acceso no autorizado: Solo administradores pueden agregar usuarios.');
     }
-    return await AuthRepository.inviteUser(email, role);
+    if (!password || password.length < 6) {
+      throw new Error('La contraseña debe tener al menos 6 caracteres.');
+    }
+    return await AuthRepository.addUser(email, password, role);
   }
 
   /**
-   * Establece o actualiza la contraseña del usuario (primer ingreso tras invitación o restablecimiento)
+   * Establece o actualiza la contraseña del usuario (restablecimiento)
    */
   static async setPassword(newPassword) {
     return await AuthRepository.updatePassword(newPassword);

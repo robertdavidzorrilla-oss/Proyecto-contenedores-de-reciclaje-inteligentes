@@ -1,5 +1,6 @@
 // js/data/authRepository.js
 import { supabase } from './supabaseClient.js';
+import { CONFIG } from '../config.js';
 
 export class AuthRepository {
   /**
@@ -91,27 +92,71 @@ export class AuthRepository {
   }
 
   /**
-   * Invita un nuevo usuario enviándole instrucciones por correo (Requisitos 7 y 11)
+   * Agrega un nuevo usuario directamente en Supabase Auth y profiles (Requisito 7)
    */
-  static async inviteUser(email, role) {
-    const redirectUrl = `${window.location.origin}${window.location.pathname}`;
-
-    const { data, error } = await supabase.rpc('invitar_usuario_admin', {
+  static async addUser(email, password, role) {
+    // 1. Intentar mediante procedimiento almacenado RPC en Supabase ('agregar_usuario_admin')
+    const { data, error } = await supabase.rpc('agregar_usuario_admin', {
       p_email: email,
-      p_role: role,
-      p_redirect_to: redirectUrl
+      p_password: password,
+      p_role: role
     });
 
-    if (error) {
-      console.error('Error al ejecutar invitar_usuario_admin:', error);
-      throw error;
+    if (!error) {
+      return data;
     }
 
-    return data;
+    // 2. Fallback si la función RPC aún no ha sido creada en Supabase:
+    // Se usa un cliente aislado (persistSession: false) para no cerrar la sesión actual del administrador
+    const isMissingRpc =
+      error.code === '42883' ||
+      error.code === 'PGRST202' ||
+      (error.message && error.message.toLowerCase().includes('could not find the function'));
+
+    if (isMissingRpc && window.supabase?.createClient) {
+      console.warn('RPC agregar_usuario_admin no encontrada, usando registro directo en Auth:', error);
+      const tempClient = window.supabase.createClient(
+        CONFIG.SUPABASE.URL,
+        CONFIG.SUPABASE.ANON_KEY,
+        { auth: { persistSession: false, autoRefreshToken: false } }
+      );
+
+      const { data: signUpData, error: signUpError } = await tempClient.auth.signUp({
+        email,
+        password,
+        options: {
+          data: { role }
+        }
+      });
+
+      if (signUpError) {
+        throw new Error(
+          `No se pudo agregar el usuario (${signUpError.message}). Ejecuta el script SQL "supabase_add_user_setup.sql" en Supabase.`
+        );
+      }
+
+      if (signUpData?.user) {
+        await supabase.from('profiles').upsert({
+          id: signUpData.user.id,
+          email: email.toLowerCase(),
+          role
+        });
+      }
+
+      return {
+        success: true,
+        status: 'created',
+        email,
+        role
+      };
+    }
+
+    console.error('Error al ejecutar agregar_usuario_admin:', error);
+    throw error;
   }
 
   /**
-   * Actualiza la contraseña del usuario (para primer inicio tras invitación o restablecimiento)
+   * Actualiza la contraseña del usuario (restablecimiento)
    */
   static async updatePassword(newPassword) {
     const { data, error } = await supabase.auth.updateUser({

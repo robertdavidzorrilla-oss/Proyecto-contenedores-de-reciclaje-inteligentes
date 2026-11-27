@@ -66,14 +66,14 @@ document.addEventListener('DOMContentLoaded', async () => {
       const users = await AuthService.getAllUsers();
       renderAdminUsersPanel(
         users,
-        async (email, role) => {
+        async (email, password, role) => {
           try {
-            await AuthService.createNewUser(email, role);
-            alert(`✅ Invitación enviada por correo electrónico a ${email} con el rol "${role}".\n\nEl usuario recibirá un mensaje con las instrucciones y el enlace para configurar su contraseña.`);
+            await AuthService.createNewUser(email, password, role);
+            alert(`✅ Usuario ${email} agregado con éxito con el rol "${role}".`);
             await loadAndRenderUsers();
           } catch (err) {
-            console.error('Error al invitar usuario:', err);
-            alert(`Error al invitar usuario: ${err.message}`);
+            console.error('Error al agregar usuario:', err);
+            alert(`Error al agregar usuario: ${err.message}`);
           }
         },
         async (userId, newRole) => {
@@ -193,15 +193,15 @@ document.addEventListener('DOMContentLoaded', async () => {
     feedbackMsg.classList.remove('hidden');
   });
 
-  // Detección de enlace de Invitación por Correo o Recuperación (Requisitos 8 y 11)
+  // Detección de enlace de Recuperación de Contraseña (Requisito 8)
   const setPasswordForm = document.getElementById('auth-set-password-form');
   const setPasswordError = document.getElementById('set-password-error');
   const newPasswordInput = document.getElementById('new-password');
   const confirmPasswordInput = document.getElementById('confirm-password');
 
-  const checkInviteOrRecoveryHash = () => {
+  const checkRecoveryHash = () => {
     const hash = window.location.hash || '';
-    return hash.includes('type=invite') || hash.includes('type=recovery');
+    return hash.includes('type=recovery');
   };
 
   const showSetPasswordScreen = () => {
@@ -212,18 +212,18 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (window.lucide) window.lucide.createIcons();
   };
 
-  if (checkInviteOrRecoveryHash()) {
+  if (checkRecoveryHash()) {
     showSetPasswordScreen();
   }
 
-  // Escuchar cambios de estado de autenticación (invitación o recuperación por enlace de correo)
+  // Escuchar cambios de estado de autenticación (recuperación de contraseña por enlace de correo)
   supabase.auth.onAuthStateChange(async (event, session) => {
-    if (event === 'PASSWORD_RECOVERY' || (session && checkInviteOrRecoveryHash())) {
+    if (event === 'PASSWORD_RECOVERY' || (session && checkRecoveryHash())) {
       showSetPasswordScreen();
     }
   });
 
-  // Evento Guardar Contraseña para usuario invitado por primera vez (Requisito 11)
+  // Evento Guardar Nueva Contraseña tras recuperación
   setPasswordForm?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const newPass = newPasswordInput?.value || '';

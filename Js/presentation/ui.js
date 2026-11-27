@@ -366,9 +366,9 @@ export function applyRolePermissions(user, role) {
 }
 
 /**
- * Muestra el panel de Gestión de Usuarios y Roles (Punto 6: Invitación + Brindar/Revocar Roles)
+ * Muestra el panel de Gestión de Usuarios y Roles (Punto 6: Agregar Usuarios + Brindar/Revocar Roles)
  */
-export function renderAdminUsersPanel(users = [], onInvite, onRoleChange) {
+export function renderAdminUsersPanel(users = [], onAddUser, onRoleChange) {
   const container = document.getElementById('dashboard-content');
   const pageTitle = document.getElementById('page-title');
   const breadcrumb = document.getElementById('breadcrumb-current');
@@ -378,28 +378,32 @@ export function renderAdminUsersPanel(users = [], onInvite, onRoleChange) {
 
   container.innerHTML = `
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
-      <!-- Módulo Registrar / Invitar Usuario (Requisito 7) -->
+      <!-- Módulo Registrar / Agregar Usuario (Requisito 7) -->
       <div class="bg-white p-6 rounded-xl border shadow-sm">
         <div class="flex items-center gap-2 mb-2">
           <span class="p-2 bg-emerald-50 text-emerald-600 rounded-lg"><i data-lucide="user-plus" class="w-4 h-4"></i></span>
-          <h3 class="text-base font-bold text-gray-900">Invitar Nuevo Usuario</h3>
+          <h3 class="text-base font-bold text-gray-900">Agregar Nuevo Usuario</h3>
         </div>
-        <p class="text-xs text-gray-500 mb-4">El usuario recibirá un correo electrónico con instrucciones para configurar su contraseña.</p>
+        <p class="text-xs text-gray-500 mb-4">Agrega un nuevo usuario directamente al sistema asignándole su correo electrónico, contraseña y rol.</p>
         
-        <form id="form-invite-user" class="space-y-4">
+        <form id="form-add-user" class="space-y-4">
           <div>
             <label class="block text-xs font-semibold text-gray-700 uppercase mb-1">Correo Electrónico</label>
-            <input type="email" id="invite-email" required placeholder="usuario@uce.edu.do" class="w-full px-3 py-2 rounded-lg border text-sm focus:ring-2 focus:ring-emerald-500">
+            <input type="email" id="add-user-email" required placeholder="usuario@uce.edu.do" class="w-full px-3 py-2 rounded-lg border text-sm focus:ring-2 focus:ring-emerald-500">
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-gray-700 uppercase mb-1">Contraseña</label>
+            <input type="password" id="add-user-password" required minlength="6" placeholder="Mínimo 6 caracteres" class="w-full px-3 py-2 rounded-lg border text-sm focus:ring-2 focus:ring-emerald-500">
           </div>
           <div>
             <label class="block text-xs font-semibold text-gray-700 uppercase mb-1">Rol Asignado</label>
-            <select id="invite-role" class="w-full px-3 py-2 rounded-lg border text-sm focus:ring-2 focus:ring-emerald-500">
+            <select id="add-user-role" class="w-full px-3 py-2 rounded-lg border text-sm focus:ring-2 focus:ring-emerald-500">
               <option value="Usuario Común">Usuario Común</option>
               <option value="Administrador">Administrador</option>
             </select>
           </div>
-          <button type="submit" class="w-full py-2.5 bg-emerald-600 text-white font-medium rounded-lg hover:bg-emerald-700 text-sm flex items-center justify-center gap-2 shadow-sm">
-            <i data-lucide="send" class="w-4 h-4"></i> Enviar Invitación
+          <button type="submit" id="btn-add-user" class="w-full py-2.5 bg-emerald-600 text-white font-medium rounded-lg hover:bg-emerald-700 text-sm flex items-center justify-center gap-2 shadow-sm transition-colors">
+            <i data-lucide="user-plus" class="w-4 h-4"></i> Agregar Usuario
           </button>
         </form>
       </div>
@@ -453,13 +457,29 @@ export function renderAdminUsersPanel(users = [], onInvite, onRoleChange) {
 
   if (window.lucide) window.lucide.createIcons();
 
-  // Escuchador de formulario de invitación
-  const formInvite = document.getElementById('form-invite-user');
-  formInvite?.addEventListener('submit', (e) => {
+  // Escuchador de formulario para agregar usuario
+  const formAddUser = document.getElementById('form-add-user');
+  formAddUser?.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const email = document.getElementById('invite-email').value.trim();
-    const role = document.getElementById('invite-role').value;
-    if (onInvite) onInvite(email, role);
+    const email = document.getElementById('add-user-email').value.trim();
+    const password = document.getElementById('add-user-password').value;
+    const role = document.getElementById('add-user-role').value;
+    const submitBtn = document.getElementById('btn-add-user');
+
+    if (onAddUser) {
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.classList.add('opacity-70', 'cursor-not-allowed');
+      }
+      try {
+        await onAddUser(email, password, role);
+      } finally {
+        if (submitBtn) {
+          submitBtn.disabled = false;
+          submitBtn.classList.remove('opacity-70', 'cursor-not-allowed');
+        }
+      }
+    }
   });
 
   // Escuchadores de botones de cambio de rol
@@ -477,8 +497,8 @@ export function renderAdminUsersPanel(users = [], onInvite, onRoleChange) {
 }
 
 // Alias para compatibilidad
-export function renderAdminPanel(users = [], onInvite, onRoleChange) {
-  renderAdminUsersPanel(users, onInvite, onRoleChange);
+export function renderAdminPanel(users = [], onAddUser, onRoleChange) {
+  renderAdminUsersPanel(users, onAddUser, onRoleChange);
 }
 
 /**

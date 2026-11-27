@@ -33,7 +33,7 @@ The solution integrates IoT hardware stations with a cloud-connected web console
   - 📊 **Excel (.xlsx)** (via SheetJS)
   - 📝 **Word (.docx)** (via docx.js)
   - 🖼️ **Image (.png)**
-- **Role-Based Access Control (RBAC)**: Secure access hierarchy separating **Administrators** from **Common Users**, featuring user invitation, role promotions/demotions, and an approval queue for pending sign-up requests.
+- **Role-Based Access Control (RBAC)**: Secure access hierarchy separating **Administrators** from **Common Users**, featuring direct user creation, role promotions/demotions, and an approval queue for pending sign-up requests.
 - **Responsive Mobile Interface**: Fully adaptive interface featuring a slide-out drawer, mobile-optimized navigation, and responsive data tables.
 
 ---

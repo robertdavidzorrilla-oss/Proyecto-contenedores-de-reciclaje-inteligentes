@@ -12,5 +12,3 @@ js.config.json
 *.log
 npm-debug.log*
 
-/supabase_invitation_setup.sql
-
