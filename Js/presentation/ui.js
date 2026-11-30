@@ -760,17 +760,23 @@ function renderMultiChart(chartData) {
   if (!ctx) return;
   if (chartInstance) chartInstance.destroy();
 
+  const defaultLabels = ['08:00', '09:00', '10:00', '11:00', '12:00', '13:00', '14:00', '15:00', '16:00', '17:00', '18:00', '19:00', '20:00', '21:00', '22:00', '23:00'];
+
   chartInstance = new Chart(ctx, {
     type: 'line',
     data: chartData || {
-      labels: ['08:00', '09:00', '10:00', '11:00', '12:00', '13:00', '14:00', '15:00', '16:00', '17:00', '18:00', '19:00'],
+      labels: defaultLabels,
       datasets: [
-        { label: 'Papel', data: [0,0,0,0,0,0,0,0,0,0,0,0], borderColor: '#2b7fff', backgroundColor: '#2b7fff', tension: 0.3 },
-        { label: 'Cartón', data: [0,0,0,0,0,0,0,0,0,0,0,0], borderColor: '#d97706', backgroundColor: '#d97706', tension: 0.3 },
-        { label: 'Plástico', data: [0,0,0,0,0,0,0,0,0,0,0,0], borderColor: '#8b5cf6', backgroundColor: '#8b5cf6', tension: 0.3 }
+        { label: 'Papel', data: defaultLabels.map(() => 0), borderColor: '#2b7fff', backgroundColor: '#2b7fff', tension: 0.3 },
+        { label: 'Cartón', data: defaultLabels.map(() => 0), borderColor: '#d97706', backgroundColor: '#d97706', tension: 0.3 },
+        { label: 'Plástico', data: defaultLabels.map(() => 0), borderColor: '#8b5cf6', backgroundColor: '#8b5cf6', tension: 0.3 }
       ]
     },
-    options: { responsive: true, maintainAspectRatio: false }
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      scales: { y: { beginAtZero: true } }
+    }
   });
 }
 
@@ -780,16 +786,38 @@ function renderSingleChart(type, chartData) {
   if (chartInstance) chartInstance.destroy();
 
   const config = CONFIG.WASTE_TYPES[type.toUpperCase()];
+  const defaultLabels = ['08:00', '09:00', '10:00', '11:00', '12:00', '13:00', '14:00', '15:00', '16:00', '17:00', '18:00', '19:00', '20:00', '21:00', '22:00', '23:00'];
+
+  let singleData = {
+    labels: defaultLabels,
+    datasets: [
+      { label: config.label, data: defaultLabels.map(() => 0), backgroundColor: config.color }
+    ]
+  };
+
+  if (chartData && Array.isArray(chartData.datasets)) {
+    const normTarget = config.label.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    const matchedDataset = chartData.datasets.find(ds =>
+      String(ds.label || '').toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "") === normTarget
+    );
+    if (matchedDataset) {
+      singleData = {
+        labels: chartData.labels || defaultLabels,
+        datasets: [
+          { label: config.label, data: matchedDataset.data || [], backgroundColor: config.color }
+        ]
+      };
+    }
+  }
 
   chartInstance = new Chart(ctx, {
     type: 'bar',
-    data: chartData || {
-      labels: ['08:00', '09:00', '10:00', '11:00', '12:00', '13:00', '14:00', '15:00', '16:00', '17:00', '18:00', '19:00'],
-      datasets: [
-        { label: config.label, data: [0,0,0,0,0,0,0,0,0,0,0,0], backgroundColor: config.color }
-      ]
-    },
-    options: { responsive: true, maintainAspectRatio: false }
+    data: singleData,
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      scales: { y: { beginAtZero: true } }
+    }
   });
 }
 

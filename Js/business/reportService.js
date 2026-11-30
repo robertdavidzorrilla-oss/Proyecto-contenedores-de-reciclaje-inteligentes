@@ -40,7 +40,7 @@ export class ReportService {
       biblioteca: { total: 0, papel: 0, carton: 0, plastico: 0, alerts: 0 }
     };
 
-    const defaultHours = ['08:00', '09:00', '10:00', '11:00', '12:00', '13:00', '14:00', '15:00', '16:00', '17:00', '18:00', '19:00'];
+    const defaultHours = ['08:00', '09:00', '10:00', '11:00', '12:00', '13:00', '14:00', '15:00', '16:00', '17:00', '18:00', '19:00', '20:00', '21:00', '22:00', '23:00'];
     defaultHours.forEach(h => {
       hourlyStats.papel[h] = 0;
       hourlyStats.carton[h] = 0;
@@ -50,7 +50,8 @@ export class ReportService {
     rawReadings.forEach(item => {
       const type = ReportService.normalizeWasteType(item.tipo_residuo);
       const loc = ReportService.normalizeLocation(item.ubicacion);
-      const amount = item.conteo || 1;
+      const rawCount = (item.conteo !== undefined && item.conteo !== null) ? Number(item.conteo) : 1;
+      const amount = Number.isNaN(rawCount) ? 0 : rawCount;
       const date = new Date(item.created_at);
       const hour = isNaN(date.getTime()) ? '12:00' : String(date.getHours()).padStart(2, '0') + ':00';
 

@@ -12,14 +12,23 @@ export class WasteRepository {
       const { data, error } = await supabase.rpc('obtener_metricas_dashboard', {
         p_ubicacion: location
       });
-      if (!error && data && data.totalCount !== undefined) {
+      // Solo usar la RPC si devuelve la estructura completa (gráfica, hora pico, turnos completos y ubicación)
+      if (
+        !error &&
+        data &&
+        data.totalCount !== undefined &&
+        data.chartData &&
+        Array.isArray(data.chartData.datasets) &&
+        data.shifts &&
+        data.shifts.night !== undefined
+      ) {
         return data;
       }
     } catch (error) {
-      console.warn(`RPC obtener_metricas_dashboard para ${location} no disponible, calculando desde lecturas:`, error);
+      console.warn(`RPC obtener_metricas_dashboard para ${location} no disponible o incompleta, calculando desde lecturas:`, error);
     }
 
-    // Fallback: calcular las métricas desde la tabla lecturas_sensores
+    // Fallback: calcular las métricas desde la tabla lecturas_sensores en hora local del navegador
     return await this.calculateMetricsFromReadings(location);
   }
 
@@ -40,6 +49,7 @@ export class WasteRepository {
 
       const counts = { paper: 0, cardboard: 0, plastic: 0 };
       const fills = { paper: 0, cardboard: 0, plastic: 0 };
+      const fillSet = { paper: false, cardboard: false, plastic: false };
       const hourlyStats = {
         paper: {},
         cardboard: {},
@@ -47,7 +57,7 @@ export class WasteRepository {
       };
       const shiftCounts = { morning: 0, afternoon: 0, night: 0 };
 
-      const defaultHours = ['08:00', '09:00', '10:00', '11:00', '12:00', '13:00', '14:00', '15:00', '16:00', '17:00', '18:00', '19:00'];
+      const defaultHours = ['08:00', '09:00', '10:00', '11:00', '12:00', '13:00', '14:00', '15:00', '16:00', '17:00', '18:00', '19:00', '20:00', '21:00', '22:00', '23:00'];
       defaultHours.forEach(h => {
         hourlyStats.paper[h] = 0;
         hourlyStats.cardboard[h] = 0;
@@ -60,30 +70,35 @@ export class WasteRepository {
         if (rawType.includes('carton') || rawType.includes('cardboard')) type = 'cardboard';
         else if (rawType.includes('plastic')) type = 'plastic';
 
-        const amount = item.conteo || 1;
+        // Importante: respetar conteo = 0 (lecturas exclusivas de ultrasonido) en vez de convertir 0 || 1 en 1
+        const rawCount = (item.conteo !== undefined && item.conteo !== null) ? Number(item.conteo) : 1;
+        const amount = Number.isNaN(rawCount) ? 0 : rawCount;
         counts[type] += amount;
 
-        // Nivel de llenado más reciente para cada tipo
-        if (item.nivel_llenado !== undefined && item.nivel_llenado !== null) {
-          fills[type] = item.nivel_llenado;
+        // getAllReadings viene ordenado por created_at DESC; conservar el primer valor no nulo (el más reciente)
+        if (!fillSet[type] && item.nivel_llenado !== undefined && item.nivel_llenado !== null) {
+          fills[type] = Number(item.nivel_llenado) || 0;
+          fillSet[type] = true;
         }
 
         const date = new Date(item.created_at);
-        const hour = isNaN(date.getTime()) ? 12 : date.getHours();
-        const hourKey = String(hour).padStart(2, '0') + ':00';
-        if (hourlyStats[type] && hourlyStats[type][hourKey] !== undefined) {
-          hourlyStats[type][hourKey] += amount;
-        }
+        if (!isNaN(date.getTime()) && amount > 0) {
+          const hour = date.getHours();
+          const hourKey = String(hour).padStart(2, '0') + ':00';
+          if (hourlyStats[type] && hourlyStats[type][hourKey] !== undefined) {
+            hourlyStats[type][hourKey] += amount;
+          }
 
-        // Turnos: Mañana, Tarde (de 12:00 a 18:00) y Noche
-        if (hour >= 6 && hour < 12) shiftCounts.morning += amount;
-        else if (hour >= 12 && hour < 18) shiftCounts.afternoon += amount;
-        else shiftCounts.night += amount;
+          // Turnos en hora local: Mañana (06:00-11:59), Tarde (12:00-17:59), Noche (18:00-05:59)
+          if (hour >= 6 && hour < 12) shiftCounts.morning += amount;
+          else if (hour >= 12 && hour < 18) shiftCounts.afternoon += amount;
+          else shiftCounts.night += amount;
+        }
       });
 
       const totalCount = counts.paper + counts.cardboard + counts.plastic;
 
-      // Calcular hora pico
+      // Calcular hora pico real en hora local
       const hourlyTotals = {};
       defaultHours.forEach(h => {
         hourlyTotals[h] = (hourlyStats.paper[h] || 0) + (hourlyStats.cardboard[h] || 0) + (hourlyStats.plastic[h] || 0);
@@ -106,9 +121,9 @@ export class WasteRepository {
         paperFill: fills.paper,
         cardboardFill: fills.cardboard,
         plasticFill: fills.plastic,
-        peakHour: maxCnt > 0 ? peakHour : '12:00',
+        peakHour: maxCnt > 0 ? peakHour : '--:--',
         peakDetails: maxCnt > 0 ? `${maxCnt} depósitos registrados en esta franja` : 'Sin registros de actividad reciente',
-        averagePerHour: (totalCount / 12).toFixed(1),
+        averagePerHour: (totalCount / defaultHours.length).toFixed(1),
         shifts: shiftCounts,
         chartData: {
           labels: defaultHours,
