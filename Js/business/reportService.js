@@ -26,13 +26,36 @@ export class ReportService {
   }
 
   /**
-   * Procesa los datos recolectados para generar el resumen estadístico.
-   * Incluye análisis de rotación de ubicaciones (qué lugar tuvo más movimiento - Requisito Adicional 1)
+   * Convierte una fecha a formato local YYYY-MM-DD sin desfase UTC
    */
-  static generateMetricsSummary(rawReadings = [], filterType = 'all') {
+  static toLocalDateKey(dateInput) {
+    const date = dateInput instanceof Date ? dateInput : new Date(dateInput);
+    if (isNaN(date.getTime())) return null;
+    const y = date.getFullYear();
+    const m = String(date.getMonth() + 1).padStart(2, '0');
+    const d = String(date.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+
+  /**
+   * Formatea YYYY-MM-DD a DD/MM/YYYY para visualización en reportes
+   */
+  static formatDisplayDate(dateStr) {
+    if (!dateStr) return 'Todos los días';
+    const parts = String(dateStr).split('-');
+    if (parts.length !== 3) return dateStr;
+    return `${parts[2]}/${parts[1]}/${parts[0]}`;
+  }
+
+  /**
+   * Procesa los datos recolectados para generar el resumen estadístico.
+   * Soporta filtrado por día (dateFilter = 'YYYY-MM-DD' o null) y genera conteo diario.
+   */
+  static generateMetricsSummary(rawReadings = [], filterType = 'all', dateFilter = null) {
     const counts = { papel: 0, carton: 0, plastico: 0 };
     const hourlyStats = { papel: {}, carton: {}, plastico: {} };
     const alertLogs = [];
+    const dailyMap = {};
 
     // Estadísticas por ubicación para responder qué lugar tuvo más movimiento
     const locationStats = {
@@ -48,12 +71,35 @@ export class ReportService {
     });
 
     rawReadings.forEach(item => {
+      const dateKey = ReportService.toLocalDateKey(item.created_at);
+      if (dateFilter && dateKey !== dateFilter) {
+        return;
+      }
+
       const type = ReportService.normalizeWasteType(item.tipo_residuo);
       const loc = ReportService.normalizeLocation(item.ubicacion);
       const rawCount = (item.conteo !== undefined && item.conteo !== null) ? Number(item.conteo) : 1;
       const amount = Number.isNaN(rawCount) ? 0 : rawCount;
       const date = new Date(item.created_at);
       const hour = isNaN(date.getTime()) ? '12:00' : String(date.getHours()).padStart(2, '0') + ':00';
+
+      if (dateKey) {
+        if (!dailyMap[dateKey]) {
+          dailyMap[dateKey] = {
+            date: dateKey,
+            displayDate: ReportService.formatDisplayDate(dateKey),
+            papel: 0,
+            carton: 0,
+            plastico: 0,
+            total: 0,
+            alerts: 0
+          };
+        }
+        if (dailyMap[dateKey][type] !== undefined) {
+          dailyMap[dateKey][type] += amount;
+        }
+        dailyMap[dateKey].total += amount;
+      }
 
       if (counts[type] !== undefined) {
         counts[type] += amount;
@@ -78,8 +124,13 @@ export class ReportService {
         if (locationStats[loc]) {
           locationStats[loc].alerts += 1;
         }
+        if (dateKey && dailyMap[dateKey]) {
+          dailyMap[dateKey].alerts += 1;
+        }
       }
     });
+
+    const dailyBreakdown = Object.values(dailyMap).sort((a, b) => b.date.localeCompare(a.date));
 
     // Encontrar mayor y menor residuo
     const sorted = Object.entries(counts).sort((a, b) => b[1] - a[1]);
@@ -127,6 +178,7 @@ export class ReportService {
     if (filterType === 'all') {
       return {
         filterType: 'all',
+        dateFilter,
         total: totalAll,
         counts,
         maxWaste,
@@ -134,6 +186,7 @@ export class ReportService {
         hourlyStats,
         locationStats,
         topLocation,
+        dailyBreakdown,
         alertLogs
       };
     }
@@ -172,6 +225,7 @@ export class ReportService {
 
     return {
       filterType,
+      dateFilter,
       config,
       total: singleCount,
       singleCount,
@@ -181,6 +235,7 @@ export class ReportService {
       hourlyStats,
       locationStats,
       topLocation,
+      dailyBreakdown,
       alertLogs: singleAlertLogs,
       chartData
     };
@@ -207,11 +262,13 @@ export class ReportService {
    */
   static exportToExcel(metricsData, fileName = 'Reporte_RecySense.xlsx', filterType = 'all') {
     const wb = XLSX.utils.book_new();
+    const periodLabel = ReportService.formatDisplayDate(metricsData.dateFilter);
 
     if (filterType === 'all') {
       // Hoja 1: Resumen General con Análisis de Ubicaciones
       const summaryData = [
         ['Categoría', 'Valor'],
+        ['Período / Fecha', periodLabel],
         ['Total Residuos Recolectados', metricsData.total],
         ['Mayor Residuo Depositado', `${metricsData.maxWaste.type.toUpperCase()} (${metricsData.maxWaste.total})`],
         ['Menor Residuo Depositado', `${metricsData.minWaste.type.toUpperCase()} (${metricsData.minWaste.total})`],
@@ -225,7 +282,15 @@ export class ReportService {
       const wsSummary = XLSX.utils.aoa_to_sheet(summaryData);
       XLSX.utils.book_append_sheet(wb, wsSummary, 'Resumen General');
 
-      // Hoja 2: Comparativa de Lugares
+      // Hoja 2: Conteo por Día
+      const dailyRows = [['Fecha', 'Total Residuos', 'Papel', 'Cartón', 'Plástico', 'Alertas >= 85%']];
+      (metricsData.dailyBreakdown || []).forEach(d => {
+        dailyRows.push([d.displayDate, d.total, d.papel, d.carton, d.plastico, d.alerts]);
+      });
+      const wsDaily = XLSX.utils.aoa_to_sheet(dailyRows);
+      XLSX.utils.book_append_sheet(wb, wsDaily, 'Conteo por Día');
+
+      // Hoja 3: Comparativa de Lugares
       const locationsData = [
         ['Ubicación', 'Total Residuos', 'Papel', 'Cartón', 'Plástico', 'Alertas >= 85%'],
         ['Laboratorios, Estación A', metricsData.locationStats.laboratorios.total, metricsData.locationStats.laboratorios.papel, metricsData.locationStats.laboratorios.carton, metricsData.locationStats.laboratorios.plastico, metricsData.locationStats.laboratorios.alerts],
@@ -234,7 +299,7 @@ export class ReportService {
       const wsLocs = XLSX.utils.aoa_to_sheet(locationsData);
       XLSX.utils.book_append_sheet(wb, wsLocs, 'Movimiento por Ubicación');
 
-      // Hoja 3: Log de Alertas (>= 85%)
+      // Hoja 4: Log de Alertas (>= 85%)
       const alertsData = [['Tipo Residuo', 'Ubicación', 'Nivel Llenado (%)', 'Fecha y Hora']];
       metricsData.alertLogs.forEach(alert => {
         alertsData.push([alert.tipo.toUpperCase(), alert.ubicacion ? alert.ubicacion.toUpperCase() : 'LABORATORIOS', alert.nivel, alert.fecha]);
@@ -243,9 +308,11 @@ export class ReportService {
       XLSX.utils.book_append_sheet(wb, wsAlerts, 'Alertas Llenado');
     } else {
       const label = metricsData.config?.label || filterType.toUpperCase();
+      const normKey = ReportService.normalizeWasteType(filterType);
       // Hoja 1: Resumen Individual
       const summaryData = [
         ['Categoría', 'Valor'],
+        ['Período / Fecha', periodLabel],
         ['Tipo de Residuo', label],
         ['Total Recolectado', metricsData.singleCount],
         ['Hora de Mayor Actividad', metricsData.peakHour],
@@ -255,7 +322,15 @@ export class ReportService {
       const wsSummary = XLSX.utils.aoa_to_sheet(summaryData);
       XLSX.utils.book_append_sheet(wb, wsSummary, `Resumen ${label}`);
 
-      // Hoja 2: Actividad por Hora
+      // Hoja 2: Conteo por Día
+      const dailyRows = [['Fecha', `Total ${label}`]];
+      (metricsData.dailyBreakdown || []).forEach(d => {
+        dailyRows.push([d.displayDate, d[normKey] || 0]);
+      });
+      const wsDaily = XLSX.utils.aoa_to_sheet(dailyRows);
+      XLSX.utils.book_append_sheet(wb, wsDaily, 'Conteo por Día');
+
+      // Hoja 3: Actividad por Hora
       const hourlyData = [['Hora', 'Residuos Depositados']];
       if (metricsData.chartData && metricsData.chartData.labels) {
         metricsData.chartData.labels.forEach((lbl, idx) => {
@@ -265,7 +340,7 @@ export class ReportService {
       const wsHourly = XLSX.utils.aoa_to_sheet(hourlyData);
       XLSX.utils.book_append_sheet(wb, wsHourly, 'Actividad por Hora');
 
-      // Hoja 3: Log de Alertas
+      // Hoja 4: Log de Alertas
       const alertsData = [['Tipo Residuo', 'Nivel Llenado (%)', 'Fecha y Hora']];
       metricsData.alertLogs.forEach(alert => {
         alertsData.push([alert.tipo.toUpperCase(), alert.nivel, alert.fecha]);
@@ -296,6 +371,8 @@ export class ReportService {
    */
   static exportToWord(metricsData, fileName = 'Reporte_RecySense.docx', filterType = 'all') {
     let children = [];
+    const periodLabel = ReportService.formatDisplayDate(metricsData.dateFilter);
+    const dailyList = metricsData.dailyBreakdown || [];
 
     if (filterType === 'all') {
       children = [
@@ -304,10 +381,22 @@ export class ReportService {
           heading: docx.HeadingLevel.HEADING_1,
         }),
         new docx.Paragraph({ text: `Fecha de generación: ${new Date().toLocaleString('es-DO')}` }),
+        new docx.Paragraph({ text: `Período consultado: ${periodLabel}` }),
         new docx.Paragraph({ text: "" }),
         new docx.Paragraph({ text: `Total de Residuos Recolectados: ${metricsData.total}` }),
         new docx.Paragraph({ text: `Mayor Residuo: ${metricsData.maxWaste.type.toUpperCase()} (${metricsData.maxWaste.total})` }),
         new docx.Paragraph({ text: `Menor Residuo: ${metricsData.minWaste.type.toUpperCase()} (${metricsData.minWaste.total})` }),
+        new docx.Paragraph({ text: "" }),
+        new docx.Paragraph({
+          text: "Conteo Registrado por Día",
+          heading: docx.HeadingLevel.HEADING_2,
+        }),
+        ...(dailyList.length === 0
+          ? [new docx.Paragraph({ text: "No hay depósitos registrados en el período." })]
+          : dailyList.map(d =>
+              new docx.Paragraph({ text: `• ${d.displayDate}: ${d.total} residuos (Papel: ${d.papel}, Cartón: ${d.carton}, Plástico: ${d.plastico})` })
+            )
+        ),
         new docx.Paragraph({ text: "" }),
         new docx.Paragraph({
           text: "Análisis de Movimiento por Ubicación (Rotación del Prototipo)",
@@ -331,17 +420,30 @@ export class ReportService {
       ];
     } else {
       const label = metricsData.config?.label || filterType.toUpperCase();
+      const normKey = ReportService.normalizeWasteType(filterType);
       children = [
         new docx.Paragraph({
           text: `Reporte Individual: ${label} - RecySense UCE`,
           heading: docx.HeadingLevel.HEADING_1,
         }),
         new docx.Paragraph({ text: `Fecha de generación: ${new Date().toLocaleString('es-DO')}` }),
+        new docx.Paragraph({ text: `Período consultado: ${periodLabel}` }),
         new docx.Paragraph({ text: "" }),
         new docx.Paragraph({ text: `Tipo de Residuo: ${label}` }),
         new docx.Paragraph({ text: `Total Recolectado: ${metricsData.singleCount} residuos` }),
         new docx.Paragraph({ text: `Hora de Mayor Actividad: ${metricsData.peakHour}` }),
         new docx.Paragraph({ text: `Lugar con Mayor Movimiento General: ${metricsData.topLocation.name} (${metricsData.topLocation.total})` }),
+        new docx.Paragraph({ text: "" }),
+        new docx.Paragraph({
+          text: `Conteo Registrado por Día (${label})`,
+          heading: docx.HeadingLevel.HEADING_2,
+        }),
+        ...(dailyList.length === 0
+          ? [new docx.Paragraph({ text: `No hay depósitos de ${label.toLowerCase()} registrados en el período.` })]
+          : dailyList.map(d =>
+              new docx.Paragraph({ text: `• ${d.displayDate}: ${d[normKey] || 0} residuos` })
+            )
+        ),
         new docx.Paragraph({ text: "" }),
         new docx.Paragraph({
           text: `Registro de Alertas de Llenado - ${label} (>= 85%)`,

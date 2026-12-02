@@ -2,6 +2,7 @@
 import { CONFIG } from './config.js';
 import { 
   initDashboardEvents, 
+  initDateFilterEvents,
   initMobileMenu,
   toggleLoginModal, 
   applyRolePermissions, 
@@ -25,22 +26,24 @@ import { supabase } from './data/supabaseClient.js';
 document.addEventListener('DOMContentLoaded', async () => {
   let currentNav = 'nav-dashboard';
   let currentWasteFilter = 'all';
+  let currentDateFilter = null;
   let cachedMetrics = null;
   let cachedReadings = [];
 
   // Inicializar menú interactivo para dispositivos móviles (Requisito Adicional 2)
   initMobileMenu();
 
-  // Función auxiliar para renderizar el reporte analítico según el filtro seleccionado
-  async function renderCurrentReport(filterType = currentWasteFilter) {
+  // Función auxiliar para renderizar el reporte analítico según el filtro de residuo y día seleccionado
+  async function renderCurrentReport(filterType = currentWasteFilter, dateFilter = currentDateFilter) {
     if (!cachedReadings || cachedReadings.length === 0) {
       cachedReadings = await WasteRepository.getAllReadings();
     }
-    const metrics = ReportService.generateMetricsSummary(cachedReadings, filterType);
+    const metrics = ReportService.generateMetricsSummary(cachedReadings, filterType, dateFilter);
     const label = filterType === 'all' 
       ? 'General' 
       : (CONFIG.WASTE_TYPES[filterType.toUpperCase()]?.label || filterType);
-    const fileName = `Reporte_${label}_RecySense`;
+    const dateSuffix = dateFilter ? `_${dateFilter}` : '';
+    const fileName = `Reporte_${label}${dateSuffix}_RecySense`;
 
     renderReportView(metrics, (format) => {
       switch(format) {
@@ -140,7 +143,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         updateRequestsBadge(count);
       }
 
-      cachedMetrics = await WasteRepository.getDashboardMetrics(getCurrentLocation());
+      cachedMetrics = await WasteRepository.getDashboardMetrics(getCurrentLocation(), currentDateFilter);
       renderDashboard(currentWasteFilter, cachedMetrics);
 
       // Evaluar alertas de llenado y disparar envío de correo masivo si supera 85% (Requisito Adicional 2)
@@ -153,12 +156,12 @@ document.addEventListener('DOMContentLoaded', async () => {
         // Verificar si la lectura individual dispara alerta de llenado por correo (>= 85%)
         await AlertService.checkAndTriggerFillAlerts(newReading, getCurrentLocation());
 
-        const updatedMetrics = await WasteRepository.getDashboardMetrics(getCurrentLocation());
+        const updatedMetrics = await WasteRepository.getDashboardMetrics(getCurrentLocation(), currentDateFilter);
         cachedMetrics = updatedMetrics;
         if (currentNav === 'nav-dashboard') {
           renderDashboard(currentWasteFilter, updatedMetrics);
         } else if (currentNav === 'nav-history') {
-          await renderCurrentReport(currentWasteFilter);
+          await renderCurrentReport(currentWasteFilter, currentDateFilter);
         }
       });
 
@@ -262,7 +265,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         updateRequestsBadge(count);
       }
 
-      cachedMetrics = await WasteRepository.getDashboardMetrics(getCurrentLocation());
+      cachedMetrics = await WasteRepository.getDashboardMetrics(getCurrentLocation(), currentDateFilter);
       renderDashboard(currentWasteFilter, cachedMetrics);
 
       alert('¡Contraseña establecida con éxito! Tu cuenta ha sido activada.');
@@ -289,7 +292,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     currentWasteFilter = 'all';
     setActiveFilter('all');
 
-    cachedMetrics = await WasteRepository.getDashboardMetrics(newLocation);
+    cachedMetrics = await WasteRepository.getDashboardMetrics(newLocation, currentDateFilter);
     renderDashboard(currentWasteFilter, cachedMetrics);
 
     // Comprobar alertas de la nueva ubicación
@@ -302,12 +305,25 @@ document.addEventListener('DOMContentLoaded', async () => {
     
     if (currentNav === 'nav-dashboard') {
       // En Vista General: filtra el dashboard
-      const metrics = cachedMetrics || await WasteRepository.getDashboardMetrics(getCurrentLocation());
+      const metrics = cachedMetrics || await WasteRepository.getDashboardMetrics(getCurrentLocation(), currentDateFilter);
       cachedMetrics = metrics;
       renderDashboard(currentWasteFilter, metrics);
     } else if (currentNav === 'nav-history') {
       // En Historial: NO lleva a vista general, genera el reporte de ese residuo (con su gráfico) o de todos
-      await renderCurrentReport(currentWasteFilter);
+      await renderCurrentReport(currentWasteFilter, currentDateFilter);
+    }
+  });
+
+  // Filtro por día (Vista General e Historial / Reportes)
+  initDateFilterEvents(async (selectedDate) => {
+    currentDateFilter = selectedDate;
+
+    if (currentNav === 'nav-dashboard') {
+      const metrics = await WasteRepository.getDashboardMetrics(getCurrentLocation(), currentDateFilter);
+      cachedMetrics = metrics;
+      renderDashboard(currentWasteFilter, metrics);
+    } else if (currentNav === 'nav-history') {
+      await renderCurrentReport(currentWasteFilter, currentDateFilter);
     }
   });
 
@@ -316,7 +332,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     e.preventDefault();
     currentNav = 'nav-dashboard';
     setActiveNav('nav-dashboard');
-    const metrics = await WasteRepository.getDashboardMetrics(getCurrentLocation());
+    const metrics = await WasteRepository.getDashboardMetrics(getCurrentLocation(), currentDateFilter);
     cachedMetrics = metrics;
     renderDashboard(currentWasteFilter, metrics);
   });

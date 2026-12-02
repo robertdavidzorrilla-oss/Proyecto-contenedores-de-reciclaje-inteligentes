@@ -4,15 +4,29 @@ import { CONFIG } from '../config.js';
 
 export class WasteRepository {
   /**
+   * Convierte una fecha a formato local YYYY-MM-DD sin desfase UTC
+   */
+  static toLocalDateKey(dateInput) {
+    const date = dateInput instanceof Date ? dateInput : new Date(dateInput);
+    if (isNaN(date.getTime())) return null;
+    const y = date.getFullYear();
+    const m = String(date.getMonth() + 1).padStart(2, '0');
+    const d = String(date.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+
+  /**
    * Obtiene el resumen del Dashboard consumiendo la función RPC de Supabase
    * con fallback automático para procesar lecturas locales si la RPC no existe.
    */
-  static async getDashboardMetrics(location = 'laboratorios') {
+  static async getDashboardMetrics(location = 'laboratorios', dateFilter = null) {
+    const normalizedDate = dateFilter || null;
     try {
       const { data, error } = await supabase.rpc('obtener_metricas_dashboard', {
-        p_ubicacion: location
+        p_ubicacion: location,
+        p_fecha: normalizedDate
       });
-      // Solo usar la RPC si devuelve la estructura completa (gráfica, hora pico, turnos completos y ubicación)
+      // Solo usar la RPC si devuelve la estructura completa y respeta el filtro de fecha solicitado
       if (
         !error &&
         data &&
@@ -20,7 +34,8 @@ export class WasteRepository {
         data.chartData &&
         Array.isArray(data.chartData.datasets) &&
         data.shifts &&
-        data.shifts.night !== undefined
+        data.shifts.night !== undefined &&
+        (data.dateFilter ?? null) === normalizedDate
       ) {
         return data;
       }
@@ -29,13 +44,13 @@ export class WasteRepository {
     }
 
     // Fallback: calcular las métricas desde la tabla lecturas_sensores en hora local del navegador
-    return await this.calculateMetricsFromReadings(location);
+    return await this.calculateMetricsFromReadings(location, normalizedDate);
   }
 
   /**
-   * Calcula las métricas del dashboard directamente desde las lecturas filtradas por ubicación
+   * Calcula las métricas del dashboard directamente desde las lecturas filtradas por ubicación y día
    */
-  static async calculateMetricsFromReadings(targetLocation = 'laboratorios') {
+  static async calculateMetricsFromReadings(targetLocation = 'laboratorios', dateFilter = null) {
     try {
       const allReadings = await this.getAllReadings();
       
@@ -70,16 +85,28 @@ export class WasteRepository {
         if (rawType.includes('carton') || rawType.includes('cardboard')) type = 'cardboard';
         else if (rawType.includes('plastic')) type = 'plastic';
 
+        const itemDateKey = this.toLocalDateKey(item.created_at);
+
+        // Nivel de llenado más reciente registrado hasta el día seleccionado (ordenado DESC)
+        if (
+          !fillSet[type] &&
+          item.nivel_llenado !== undefined &&
+          item.nivel_llenado !== null &&
+          (!dateFilter || !itemDateKey || itemDateKey <= dateFilter)
+        ) {
+          fills[type] = Number(item.nivel_llenado) || 0;
+          fillSet[type] = true;
+        }
+
+        // Si hay filtro de día, omitir conteos de otras fechas
+        if (dateFilter && itemDateKey !== dateFilter) {
+          return;
+        }
+
         // Importante: respetar conteo = 0 (lecturas exclusivas de ultrasonido) en vez de convertir 0 || 1 en 1
         const rawCount = (item.conteo !== undefined && item.conteo !== null) ? Number(item.conteo) : 1;
         const amount = Number.isNaN(rawCount) ? 0 : rawCount;
         counts[type] += amount;
-
-        // getAllReadings viene ordenado por created_at DESC; conservar el primer valor no nulo (el más reciente)
-        if (!fillSet[type] && item.nivel_llenado !== undefined && item.nivel_llenado !== null) {
-          fills[type] = Number(item.nivel_llenado) || 0;
-          fillSet[type] = true;
-        }
 
         const date = new Date(item.created_at);
         if (!isNaN(date.getTime()) && amount > 0) {
@@ -114,6 +141,7 @@ export class WasteRepository {
 
       return {
         location: targetLocation,
+        dateFilter,
         totalCount,
         paperCount: counts.paper,
         cardboardCount: counts.cardboard,
@@ -122,7 +150,9 @@ export class WasteRepository {
         cardboardFill: fills.cardboard,
         plasticFill: fills.plastic,
         peakHour: maxCnt > 0 ? peakHour : '--:--',
-        peakDetails: maxCnt > 0 ? `${maxCnt} depósitos registrados en esta franja` : 'Sin registros de actividad reciente',
+        peakDetails: maxCnt > 0
+          ? `${maxCnt} depósitos registrados en esta franja`
+          : (dateFilter ? 'Sin registros de actividad para este día' : 'Sin registros de actividad reciente'),
         averagePerHour: (totalCount / defaultHours.length).toFixed(1),
         shifts: shiftCounts,
         chartData: {
@@ -138,6 +168,7 @@ export class WasteRepository {
       console.error(`Error calculando métricas locales para ${targetLocation}:`, e);
       return {
         location: targetLocation,
+        dateFilter,
         totalCount: 0,
         paperCount: 0,
         cardboardCount: 0,

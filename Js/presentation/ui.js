@@ -54,6 +54,72 @@ export function initDashboardEvents(onFilterChange) {
   });
 }
 
+function formatDisplayDate(dateStr) {
+  if (!dateStr) return 'Todos los días';
+  const parts = String(dateStr).split('-');
+  if (parts.length !== 3) return dateStr;
+  return `${parts[2]}/${parts[1]}/${parts[0]}`;
+}
+
+function getTodayLocalString() {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function setActiveDateFilter(dateStr = null) {
+  const btnAll = document.getElementById('btn-date-all');
+  const btnToday = document.getElementById('btn-date-today');
+  const dateInput = document.getElementById('date-filter-input');
+  const todayStr = getTodayLocalString();
+
+  if (dateInput) {
+    dateInput.value = dateStr || '';
+  }
+
+  const activeCls = 'px-2.5 py-1 rounded-lg text-xs font-semibold bg-emerald-600 text-white transition-all';
+  const inactiveCls = 'px-2.5 py-1 rounded-lg text-xs font-semibold bg-gray-100 text-gray-700 hover:bg-gray-200 transition-all';
+
+  if (!dateStr) {
+    if (btnAll) btnAll.className = activeCls;
+    if (btnToday) btnToday.className = inactiveCls;
+    dateInput?.classList.remove('border-emerald-500', 'ring-1', 'ring-emerald-400');
+  } else if (dateStr === todayStr) {
+    if (btnAll) btnAll.className = inactiveCls;
+    if (btnToday) btnToday.className = activeCls;
+    dateInput?.classList.remove('border-emerald-500', 'ring-1', 'ring-emerald-400');
+  } else {
+    if (btnAll) btnAll.className = inactiveCls;
+    if (btnToday) btnToday.className = inactiveCls;
+    dateInput?.classList.add('border-emerald-500', 'ring-1', 'ring-emerald-400');
+  }
+}
+
+export function initDateFilterEvents(onDateChange) {
+  const btnAll = document.getElementById('btn-date-all');
+  const btnToday = document.getElementById('btn-date-today');
+  const dateInput = document.getElementById('date-filter-input');
+
+  btnAll?.addEventListener('click', () => {
+    setActiveDateFilter(null);
+    if (onDateChange) onDateChange(null);
+  });
+
+  btnToday?.addEventListener('click', () => {
+    const todayStr = getTodayLocalString();
+    setActiveDateFilter(todayStr);
+    if (onDateChange) onDateChange(todayStr);
+  });
+
+  dateInput?.addEventListener('change', (e) => {
+    const val = e.target.value ? e.target.value : null;
+    setActiveDateFilter(val);
+    if (onDateChange) onDateChange(val);
+  });
+}
+
 export function setActiveFilter(wasteType) {
   const filterBtns = document.querySelectorAll('.filter-btn');
   filterBtns.forEach(btn => {
@@ -100,6 +166,8 @@ export function renderReportView(metricsData, onExport, filterType = 'all') {
 
   const isAll = filterType === 'all';
   const label = !isAll ? (CONFIG.WASTE_TYPES[filterType.toUpperCase()]?.label || filterType) : 'Todos';
+  const periodLabel = formatDisplayDate(metricsData.dateFilter);
+  const dailyList = metricsData.dailyBreakdown || [];
 
   pageTitle.textContent = isAll ? 'Reportes Analíticos' : `Reporte de ${label}`;
   breadcrumb.textContent = isAll ? 'Generación de Reportes' : `Reporte · ${label}`;
@@ -259,6 +327,7 @@ export function renderReportView(metricsData, onExport, filterType = 'all') {
         <div>
           <h2 class="text-lg sm:text-xl font-bold text-gray-900">Consola Ambiental RecySense</h2>
           <p class="text-xs text-gray-500">${isAll ? 'Reporte general de clasificación y alertas' : `Reporte individual de ${label}`} - Universidad Central del Este</p>
+          <p class="text-[11px] font-semibold text-emerald-700 mt-1">Período: ${periodLabel}</p>
         </div>
         <img src="assets/Logo.png" class="h-8 sm:h-10 w-auto object-contain" alt="Logo RecySense">
       </div>
@@ -271,6 +340,39 @@ export function renderReportView(metricsData, onExport, filterType = 'all') {
 
       <!-- Gráfico de Actividad del Residuo (cuando es individual) -->
       ${chartSectionHtml}
+
+      <!-- Registro de Conteo por Día -->
+      <div>
+        <h3 class="text-sm font-bold text-gray-800 mb-3">Conteo Registrado por Día</h3>
+        <div class="overflow-x-auto w-full rounded-lg border">
+          <table class="w-full text-xs text-left">
+            <thead class="bg-gray-100 text-gray-700">
+              <tr>
+                <th class="p-2.5 border-b">Fecha</th>
+                <th class="p-2.5 border-b">Papel</th>
+                <th class="p-2.5 border-b">Cartón</th>
+                <th class="p-2.5 border-b">Plástico</th>
+                <th class="p-2.5 border-b">Total del Día</th>
+                <th class="p-2.5 border-b">Alertas (&ge; 85%)</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y">
+              ${dailyList.length === 0 ? `
+                <tr><td colspan="6" class="p-3 text-center text-gray-400">No hay depósitos registrados para el día seleccionado.</td></tr>
+              ` : dailyList.map(d => `
+                <tr>
+                  <td class="p-2.5 font-semibold text-gray-800">${d.displayDate}</td>
+                  <td class="p-2.5 text-blue-600 font-medium">${d.papel}</td>
+                  <td class="p-2.5 text-amber-700 font-medium">${d.carton}</td>
+                  <td class="p-2.5 text-purple-600 font-medium">${d.plastico}</td>
+                  <td class="p-2.5 font-bold text-gray-900">${d.total}</td>
+                  <td class="p-2.5 ${d.alerts > 0 ? 'text-red-600 font-bold' : 'text-gray-500'}">${d.alerts}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
 
       <!-- Registro de Alertas de Llenado -->
       <div>
@@ -595,6 +697,7 @@ function createGeneralLayout(data) {
   const plasticFill = data?.plasticFill || 0;
 
   const locLabel = data?.location === 'biblioteca' ? 'Biblioteca, Estación B' : 'Laboratorios, Estación A';
+  const dateBadge = formatDisplayDate(data?.dateFilter);
 
   return `
     <div class="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
@@ -604,7 +707,7 @@ function createGeneralLayout(data) {
           <span class="p-2 bg-emerald-50 text-emerald-600 rounded-lg"><i data-lucide="recycle" class="w-4 h-4"></i></span>
         </div>
         <div class="text-3xl font-bold text-gray-900">${total} <span class="text-xs text-gray-400 font-normal">residuos</span></div>
-        <p class="text-xs text-gray-500 mt-2">Conteo en ${locLabel}</p>
+        <p class="text-xs text-gray-500 mt-2">Conteo en ${locLabel} · <span class="font-semibold text-emerald-700">${dateBadge}</span></p>
       </div>
 
       <div class="bg-white p-5 rounded-xl border shadow-sm">
@@ -699,13 +802,14 @@ function createIndividualLayout(type, data) {
   const count = data ? data[`${type}Count`] : 0;
   const fill = data ? data[`${type}Fill`] : 0;
   const locLabel = data?.location === 'biblioteca' ? 'Biblioteca, Estación B' : 'Laboratorios, Estación A';
+  const dateBadge = formatDisplayDate(data?.dateFilter);
 
   return `
     <div class="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
       <div class="bg-white p-5 rounded-xl border shadow-sm">
         <span class="text-xs text-gray-500 font-medium uppercase">Total ${config.label}</span>
         <div class="text-3xl font-bold text-gray-900 mt-2">${count} <span class="text-xs text-gray-400 font-normal">residuos</span></div>
-        <p class="text-xs text-gray-400 mt-1">${locLabel}</p>
+        <p class="text-xs text-gray-400 mt-1">${locLabel} · ${dateBadge}</p>
       </div>
       <div class="bg-white p-5 rounded-xl border shadow-sm">
         <span class="text-xs text-gray-500 font-medium uppercase">Hora de mayor actividad</span>
