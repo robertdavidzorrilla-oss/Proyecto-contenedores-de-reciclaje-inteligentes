@@ -126,6 +126,9 @@ Proyecto-contenedores de reciclaje inteligentes/
 │   └── Logo.png              # RecySense official branding logo
 ├── css/
 │   └── styles.css            # Custom animations, transitions, and component overrides
+├── firmware/
+│   └── estacion_reciclaje/   # ESP32 firmware (device ID + sensor logic)
+│       └── estacion_reciclaje.ino
 ├── Js/
 │   ├── business/             # Core business rules and export processors
 │   ├── data/                 # Repositories and external service clients
@@ -170,6 +173,10 @@ The alert pipeline runs entirely on Supabase, so the ESP32 can trigger an email 
 - It **rearms** automatically when the level drops to **≤ 80%** (bin emptied).
 - If the email provider fails, the alert is released and retried after a short cooldown.
 - Only users with `role = 'Administrador'` in `profiles` receive the email.
+
+### Location routing
+
+Each ESP32 sends its device ID with every reading. Supabase maps that ID to **Laboratorios** or **Biblioteca** before storing the reading, so an administrator can change a station's location from the admin panel and it takes effect on the next reading — no reflashing required.
 
 > Email delivery is configured server-side in Supabase; the setup script and credentials are intentionally not versioned in this repository.
 
