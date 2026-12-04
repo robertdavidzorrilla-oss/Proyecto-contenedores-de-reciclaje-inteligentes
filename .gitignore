@@ -21,4 +21,5 @@ npm-debug.log*
 # Capturas/scripts que muestran la estructura de la base de datos (no versionar)
 assets/Tablas de base de datos.png
 supabase_alertas_correo_setup.sql
+supabase_dispositivos_setup.sql
 
