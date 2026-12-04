@@ -7,8 +7,18 @@ Thumbs.db
 # Variables de entorno y claves secretas
 Js.config.local.json
 js.config.json
+.env
+.env.*
+
+# Supabase CLI (estado local)
+supabase/.temp/
+supabase/.branches/
 
 # Logs y temporales
 *.log
 npm-debug.log*
+
+# Capturas/scripts que muestran la estructura de la base de datos (no versionar)
+assets/Tablas de base de datos.png
+supabase_alertas_correo_setup.sql
 

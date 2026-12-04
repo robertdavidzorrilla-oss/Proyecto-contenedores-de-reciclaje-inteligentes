@@ -1,44 +1,68 @@
 // js/business/alertService.js
+// ------------------------------------------------------------------------------
+// Las alertas de llenado por correo se envían desde Supabase
+// (Edge Function `send-fill-alert` + Database Webhook), por lo que funcionan
+// aunque la consola web esté cerrada.
+//
+// Este servicio solo se encarga del aviso visual (toast) cuando la web está
+// abierta. Ya no envía correos ni depende de una RPC inexistente.
+// ------------------------------------------------------------------------------
 import { CONFIG, LOCATIONS } from '../config.js';
-import { supabase } from '../data/supabaseClient.js';
-import { AuthRepository } from '../data/authRepository.js';
 
 export class AlertService {
-  // Almacena la última vez que se envió correo por residuo y ubicación para evitar spam
-  static lastAlertSent = {
-    paper_laboratorios: 0,
-    paper_biblioteca: 0,
-    cardboard_laboratorios: 0,
-    cardboard_biblioteca: 0,
-    plastic_laboratorios: 0,
-    plastic_biblioteca: 0
-  };
+  // Evita mostrar el mismo aviso repetidamente mientras la web está abierta
+  static lastToastShown = {};
 
-  // Cooldown de 10 minutos entre correos para el mismo residuo y ubicación
-  static COOLDOWN_MS = 10 * 60 * 1000;
+  // Cooldown de 10 minutos para el toast visual (el anti-spam real vive en Supabase)
+  static TOAST_COOLDOWN_MS = 10 * 60 * 1000;
 
   /**
-   * Evalúa los niveles de llenado y dispara la alerta por correo si alcanza el umbral (>= 85%)
-   * @param {Object} reading - Lectura individual recibida del ESP32 o resumen de métricas
-   * @param {string} currentLocation - Ubicación actual del contenedor ('laboratorios' o 'biblioteca')
+   * Normaliza el tipo de residuo a las claves internas (paper, cardboard, plastic)
+   */
+  static normalizeWaste(rawType) {
+    const value = String(rawType || '')
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '');
+
+    if (value.includes('carton') || value.includes('cardboard')) return 'cardboard';
+    if (value.includes('plastic')) return 'plastic';
+    return 'paper';
+  }
+
+  /**
+   * Etiqueta legible de la ubicación
+   */
+  static getLocationLabel(locationId) {
+    return locationId === 'biblioteca' ? LOCATIONS.LIBRARY.label : LOCATIONS.LABS.label;
+  }
+
+  /**
+   * Evalúa una lectura individual del ESP32 y muestra el toast si supera el umbral.
+   * El correo lo envía Supabase de forma independiente.
+   * @param {Object} reading - Lectura recibida del ESP32
+   * @param {string} currentLocation - 'laboratorios' o 'biblioteca'
    */
   static async checkAndTriggerFillAlerts(reading, currentLocation = 'laboratorios') {
     if (!reading) return;
 
-    const fillLevel = reading.nivel_llenado;
-    const rawType = String(reading.tipo_residuo || '').toLowerCase();
-    
-    let wasteKey = 'paper';
-    if (rawType.includes('carton') || rawType.includes('cardboard')) wasteKey = 'cardboard';
-    else if (rawType.includes('plastic')) wasteKey = 'plastic';
+    const fillLevel = Number(reading.nivel_llenado);
+    if (!Number.isFinite(fillLevel) || fillLevel < CONFIG.ALERT_THRESHOLD) return;
 
-    if (fillLevel >= CONFIG.ALERT_THRESHOLD) {
-      await this.sendFillAlertToAllUsers(wasteKey, fillLevel, currentLocation);
-    }
+    const wasteKey = this.normalizeWaste(reading.tipo_residuo);
+    const wasteConfig = CONFIG.WASTE_TYPES[wasteKey.toUpperCase()] || { label: wasteKey };
+    const locationLabel = this.getLocationLabel(currentLocation);
+
+    this.showWebAlertToast(
+      `${wasteConfig.label} (${fillLevel}%)`,
+      locationLabel,
+      `${wasteKey}_${currentLocation}`
+    );
   }
 
   /**
-   * Evalúa un conjunto de métricas (dashboard) y emite alertas para los residuos que superen el 85%
+   * Evalúa el conjunto de métricas del dashboard y muestra un toast con los
+   * residuos que superen el umbral. El correo lo envía Supabase.
    */
   static async checkDashboardMetricsAlerts(metrics, currentLocation = 'laboratorios') {
     if (!metrics) return;
@@ -49,100 +73,51 @@ export class AlertService {
       { key: 'plastic', fill: metrics.plasticFill }
     ];
 
-    for (const w of wastes) {
-      if (w.fill >= CONFIG.ALERT_THRESHOLD) {
-        await this.sendFillAlertToAllUsers(w.key, w.fill, currentLocation);
-      }
-    }
-  }
+    const exceeded = wastes
+      .map((w) => ({
+        ...w,
+        fill: Number(w.fill),
+        label: (CONFIG.WASTE_TYPES[w.key.toUpperCase()] || { label: w.key }).label
+      }))
+      .filter((w) => Number.isFinite(w.fill) && w.fill >= CONFIG.ALERT_THRESHOLD);
 
-  /**
-   * Envía la alerta de llenado por correo electrónico a todos los usuarios registrados
-   */
-  static async sendFillAlertToAllUsers(wasteKey, fillPercent, locationId) {
-    const config = CONFIG.WASTE_TYPES[wasteKey.toUpperCase()] || { label: wasteKey };
-    const locLabel = locationId === 'biblioteca' ? LOCATIONS.LIBRARY.label : LOCATIONS.LABS.label;
-    const alertKey = `${wasteKey}_${locationId}`;
+    if (exceeded.length === 0) return;
+
+    // Mostrar solo los residuos cuyo toast no se haya mostrado recientemente
     const now = Date.now();
+    const fresh = exceeded.filter((w) => {
+      const key = `${w.key}_${currentLocation}`;
+      const lastShown = this.lastToastShown[key] || 0;
+      return now - lastShown >= this.TOAST_COOLDOWN_MS;
+    });
 
-    // Evitar envío excesivo de correos idénticos dentro del periodo de cooldown
-    if (this.lastAlertSent[alertKey] && (now - this.lastAlertSent[alertKey] < this.COOLDOWN_MS)) {
-      return { skipped: true, reason: 'cooldown' };
-    }
+    if (fresh.length === 0) return;
 
-    this.lastAlertSent[alertKey] = now;
+    fresh.forEach((w) => {
+      this.lastToastShown[`${w.key}_${currentLocation}`] = now;
+    });
 
-    // 1. Obtener todos los correos registrados
-    let recipientEmails = [];
-    try {
-      const users = await AuthRepository.getAllUsers();
-      recipientEmails = users.map(u => u.email).filter(Boolean);
-    } catch (e) {
-      console.warn('No se pudieron obtener todos los usuarios registrados desde Supabase:', e);
-    }
+    const summary = fresh.map((w) => `${w.label} (${w.fill}%)`).join(', ');
+    const locationLabel = this.getLocationLabel(currentLocation);
 
-    // Si la lista está vacía, incluir al menos el usuario autenticado actual si existe
-    if (recipientEmails.length === 0) {
-      const { data: { user } } = await supabase.auth.getUser();
-      if (user?.email) recipientEmails.push(user.email);
-    }
-
-    const emailSubject = `⚠️ ALERTA DE LLENADO CRÍTICO (${fillPercent}%) - ${config.label} en ${locLabel}`;
-    const emailMessage = `
-RecySense - Consola Ambiental UCE
-=====================================================
-ALERTA DE VACIADO PRIORITARIO DE RESIDUOS
-=====================================================
-Estimado equipo de gestión y mantenimiento de la Universidad Central del Este:
-
-Se notifica que el compartimento de ${config.label.toUpperCase()} ha alcanzado el ${fillPercent}% de su capacidad en la estación de ${locLabel}.
-
-El residuo está llenándose y debe de ser prontamente vaciado para evitar desbordamientos y garantizar la continuidad del punto de recolección.
-
-Detalles del sensor:
-• Página: RecySense - Consola Ambiental
-• Tipo de residuo: ${config.label}
-• Nivel de llenado: ${fillPercent}% (Umbral límite: ${CONFIG.ALERT_THRESHOLD}%)
-• Ubicación: ${locLabel}
-• Fecha y hora: ${new Date().toLocaleString('es-DO')}
-
-Por favor, proceda a la ruta de recolección correspondiente.
-    `.trim();
-
-    // 2. Intentar envío vía función RPC de Supabase si está disponible
-    try {
-      await supabase.rpc('enviar_alerta_correo_masivo', {
-        p_destinatarios: recipientEmails,
-        p_asunto: emailSubject,
-        p_mensaje: emailMessage,
-        p_residuo: config.label,
-        p_nivel: fillPercent,
-        p_ubicacion: locLabel
-      });
-    } catch (rpcErr) {
-      // Si la RPC de backend aún no está registrada, registrar en log
-      console.info('Notificación enviada a cola de correos:', {
-        recipients: recipientEmails,
-        subject: emailSubject
-      });
-    }
-
-    // 3. Mostrar banner / Toast visual en la página web notificando el envío
-    this.showWebAlertToast(config.label, fillPercent, locLabel, recipientEmails.length);
-
-    return {
-      success: true,
-      recipientsCount: recipientEmails.length,
-      waste: config.label,
-      level: fillPercent,
-      location: locLabel
-    };
+    this.showWebAlertToast(summary, locationLabel);
   }
 
   /**
-   * Muestra un Toast visual en la interfaz avisando de la alerta y del correo enviado
+   * Muestra el aviso visual en la interfaz avisando de que el equipo
+   * administrador será notificado automáticamente por Supabase.
    */
-  static showWebAlertToast(wasteLabel, fillPercent, locationLabel, recipientsCount) {
+  static showWebAlertToast(wasteSummary, locationLabel, throttleKey) {
+    const now = Date.now();
+    if (
+      throttleKey &&
+      this.lastToastShown[throttleKey] &&
+      now - this.lastToastShown[throttleKey] < this.TOAST_COOLDOWN_MS
+    ) {
+      return;
+    }
+    if (throttleKey) this.lastToastShown[throttleKey] = now;
+
     const existingToast = document.getElementById('fill-alert-toast');
     if (existingToast) existingToast.remove();
 
@@ -156,9 +131,9 @@ Por favor, proceda a la ruta de recolección correspondiente.
         </svg>
       </div>
       <div class="flex-1 text-xs">
-        <p class="font-bold text-sm">RecySense · Alerta de Llenado (${fillPercent}%)</p>
-        <p class="mt-0.5">El contenedor de <strong class="underline">${wasteLabel}</strong> en <strong>${locationLabel}</strong> está llenándose y debe ser prontamente vaciado.</p>
-        <p class="mt-1.5 text-[11px] text-red-200">📧 Alerta enviada por correo a todos los usuarios registrados (${recipientsCount} destinatarios).</p>
+        <p class="font-bold text-sm">RecySense · Alerta de Llenado</p>
+        <p class="mt-0.5">El contenedor de <strong class="underline">${wasteSummary}</strong> en <strong>${locationLabel}</strong> está llenándose y debe ser prontamente vaciado.</p>
+        <p class="mt-1.5 text-[11px] text-red-200">📧 Notificación automática al equipo administrador.</p>
       </div>
       <button onclick="this.parentElement.remove()" class="text-red-200 hover:text-white p-1 text-base leading-none">&times;</button>
     `;

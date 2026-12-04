@@ -1,0 +1,9 @@
+# Configuración mínima de Supabase para RecySense
+# La función se invoca desde un Database Webhook (servidor a servidor),
+# por eso se desactiva la verificación JWT y se valida el header
+# `x-webhook-secret` dentro de la propia función.
+
+project_id = "gdfocbshboptplhjrnsf"
+
+[functions.send-fill-alert]
+verify_jwt = false

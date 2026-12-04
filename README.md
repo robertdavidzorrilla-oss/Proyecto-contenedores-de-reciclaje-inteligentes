@@ -27,7 +27,7 @@ The solution integrates IoT hardware stations with a cloud-connected web console
   - *Morning* (08:00 – 12:00)
   - *Afternoon* (12:00 – 18:00)
   - *Evening* (18:00 – 00:00)
-- **Automated Critical Fill Alerts**: Real-time notifications and automated email dispatches when any bin reaches or exceeds **85% capacity**, including a debounce cooldown to prevent notification fatigue.
+- **Automated Critical Fill Alerts**: Server-side email dispatch from Supabase (Edge Function + Database Webhook) when any bin reaches or exceeds **85% capacity**. Alerts are delivered **even when the web console is closed**, with a persistent anti-spam state and automatic rearm once the bin is emptied.
 - **Comprehensive Reporting & Export Suite**: Generates classified and consolidated reports with hourly activity graphs and comparative location analytics, downloadable as:
   - 📄 **PDF** (via jsPDF & html2canvas)
   - 📊 **Excel (.xlsx)** (via SheetJS)
@@ -105,7 +105,7 @@ Js/
 │   └── skeletonUI.js       # Skeleton loading indicators for seamless data transitions
 │
 ├── business/               # [BUSINESS LOGIC LAYER]
-│   ├── alertService.js     # Evaluates 85% fill threshold, triggers emails & UI toasts
+│   ├── alertService.js     # Evaluates 85% threshold and shows UI toasts (email is sent by Supabase)
 │   ├── authService.js      # Role authorization, login, reset, and request workflows
 │   ├── reportService.js    # Metric aggregations and exports (PDF, Excel, Word, Image)
 │   └── shiftService.js     # Time shift categorizer (Morning, Afternoon, Evening)
@@ -133,6 +133,11 @@ Proyecto-contenedores de reciclaje inteligentes/
 │   ├── config.js             # Project constants and station metadata
 │   ├── config.local.js       # Private Supabase credentials
 │   └── main.js               # Main entry point and event wiring
+├── supabase/
+│   ├── config.toml           # Edge Function configuration (verify_jwt = false)
+│   └── functions/
+│       └── send-fill-alert/  # Server-side email alert function (Deno)
+│           └── index.ts
 ├── .gitignore                # Git ignore rules (environment keys, sensitive configs)
 ├── index.html                # Single-Page Application container
 └── README.md                 # Project documentation
@@ -140,11 +145,41 @@ Proyecto-contenedores de reciclaje inteligentes/
 
 ---
 
+## 📧 Email Alerts Without the Web Console
+
+The alert pipeline runs entirely on Supabase, so the ESP32 can trigger an email even when nobody has the dashboard open.
+
+```
+[ ESP32 ]
+   │ INSERT INTO public.lecturas_sensores
+   ▼
+[ Database Webhook (INSERT) ]
+   │ HTTP POST + x-webhook-secret
+   ▼
+[ Edge Function: send-fill-alert (Deno) ]
+   ├── normalize waste type + location
+   ├── claim the alert atomically (prevents duplicates)
+   ├── load Administrator emails from public.profiles
+   └── send the email through the Brevo API
+```
+
+### How it decides
+
+- A reading at **≥ 85%** triggers the alert.
+- The alert is sent **once per fill cycle** and is not repeated while the bin stays full.
+- It **rearms** automatically when the level drops to **≤ 80%** (bin emptied).
+- If the email provider fails, the alert is released and retried after a short cooldown.
+- Only users with `role = 'Administrador'` in `profiles` receive the email.
+
+> Email delivery is configured server-side in Supabase; the setup script and credentials are intentionally not versioned in this repository.
+
+---
+
 ##  Getting Started
 
 ### Prerequisites
 - A modern web browser (Chrome, Firefox, Edge, Safari).
-- A [Supabase](https://supabase.com/) account and project with configured tables (`waste_readings`, `profiles`, `access_requests`).
+- A [Supabase](https://supabase.com/) account and project with the configured tables (`lecturas_sensores`, `profiles`, `solicitudes_acceso`).
 
 ### Setup & Configuration
 

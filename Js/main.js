@@ -146,14 +146,15 @@ document.addEventListener('DOMContentLoaded', async () => {
       cachedMetrics = await WasteRepository.getDashboardMetrics(getCurrentLocation(), currentDateFilter);
       renderDashboard(currentWasteFilter, cachedMetrics);
 
-      // Evaluar alertas de llenado y disparar envío de correo masivo si supera 85% (Requisito Adicional 2)
+      // Evaluar alertas de llenado y mostrar el aviso visual.
+      // El correo lo envía Supabase (Edge Function + Webhook), aunque la web esté cerrada.
       await AlertService.checkDashboardMetricsAlerts(cachedMetrics, getCurrentLocation());
 
       // Suscripción en tiempo real a lecturas del ESP32
       WasteRepository.subscribeToLiveUpdates(async (newReading) => {
         cachedReadings = []; // Invalidar caché de historial
 
-        // Verificar si la lectura individual dispara alerta de llenado por correo (>= 85%)
+        // Mostrar el aviso visual si la lectura individual supera el 85%
         await AlertService.checkAndTriggerFillAlerts(newReading, getCurrentLocation());
 
         const updatedMetrics = await WasteRepository.getDashboardMetrics(getCurrentLocation(), currentDateFilter);
