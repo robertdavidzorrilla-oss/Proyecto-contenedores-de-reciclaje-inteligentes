@@ -6,6 +6,16 @@ let reportChartInstance = null;
 let currentLocation = 'laboratorios';
 let isSystemPaused = false;
 
+function escapeHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, (char) => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;'
+  }[char]));
+}
+
 export function initMobileMenu() {
   const toggleBtn = document.getElementById('mobile-menu-btn');
   const closeBtn = document.getElementById('sidebar-close-btn');
@@ -678,6 +688,137 @@ export function renderAdminRequestsPanel(pendingRequests = [], onResolve) {
 }
 
 /**
+ * Muestra el panel de Dispositivos y Ubicaciones (Opción D).
+ * Permite registrar un ESP32 por su MAC y cambiar su ubicación sin reflashear.
+ */
+export function renderAdminDevicesPanel(devices = [], onSaveDevice, onChangeLocation) {
+  const container = document.getElementById('dashboard-content');
+  const pageTitle = document.getElementById('page-title');
+  const breadcrumb = document.getElementById('breadcrumb-current');
+
+  if (pageTitle) pageTitle.textContent = 'Panel de Administración';
+  if (breadcrumb) breadcrumb.textContent = 'Dispositivos y Ubicaciones';
+
+  container.innerHTML = `
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
+      <!-- Registrar / actualizar dispositivo -->
+      <div class="bg-white p-6 rounded-xl border shadow-sm">
+        <div class="flex items-center gap-2 mb-2">
+          <span class="p-2 bg-emerald-50 text-emerald-600 rounded-lg"><i data-lucide="cpu" class="w-4 h-4"></i></span>
+          <h3 class="text-base font-bold text-gray-900">Registrar / Actualizar Dispositivo</h3>
+        </div>
+        <p class="text-xs text-gray-500 mb-4">
+          Copia el ID que muestra el monitor serie del ESP32 al arrancar. La ubicación se aplica en la siguiente lectura, sin reflashear el dispositivo.
+        </p>
+
+        <form id="form-device" class="space-y-4">
+          <div>
+            <label class="block text-xs font-semibold text-gray-700 uppercase mb-1">ID del dispositivo (MAC)</label>
+            <input type="text" id="device-id" required placeholder="AA:BB:CC:DD:EE:FF" class="w-full px-3 py-2 rounded-lg border text-sm font-mono focus:ring-2 focus:ring-emerald-500">
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-gray-700 uppercase mb-1">Nombre</label>
+            <input type="text" id="device-name" placeholder="Estación A - Laboratorios" class="w-full px-3 py-2 rounded-lg border text-sm focus:ring-2 focus:ring-emerald-500">
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-gray-700 uppercase mb-1">Ubicación</label>
+            <select id="device-location" class="w-full px-3 py-2 rounded-lg border text-sm focus:ring-2 focus:ring-emerald-500">
+              <option value="laboratorios">Laboratorios</option>
+              <option value="biblioteca">Biblioteca</option>
+            </select>
+          </div>
+          <button type="submit" id="btn-save-device" class="w-full py-2.5 bg-emerald-600 text-white font-medium rounded-lg hover:bg-emerald-700 text-sm flex items-center justify-center gap-2 shadow-sm transition-colors">
+            <i data-lucide="save" class="w-4 h-4"></i> Guardar dispositivo
+          </button>
+        </form>
+      </div>
+
+      <!-- Listado de dispositivos -->
+      <div class="bg-white p-6 rounded-xl border shadow-sm">
+        <div class="flex justify-between items-center mb-2">
+          <div class="flex items-center gap-2">
+            <span class="p-2 bg-blue-50 text-blue-600 rounded-lg"><i data-lucide="router" class="w-4 h-4"></i></span>
+            <h3 class="text-base font-bold text-gray-900">Dispositivos registrados</h3>
+          </div>
+          <span class="text-xs bg-gray-100 text-gray-600 px-2 py-0.5 rounded-full font-semibold">${devices.length} dispositivos</span>
+        </div>
+        <p class="text-xs text-gray-500 mb-4">Cambia la ubicación de cada estación. El cambio se refleja en la siguiente lectura del ESP32.</p>
+
+        <div class="space-y-3 max-h-96 overflow-y-auto pr-1">
+          ${devices.length === 0 ? `
+            <div class="text-center py-10 text-xs text-gray-400">
+              No hay dispositivos registrados. Agrega el ID del ESP32 para asignarle una ubicación.
+            </div>
+          ` : devices.map((d) => {
+            const isLabs = d.ubicacion !== 'biblioteca';
+            const safeNombre = escapeHtml(d.nombre || 'Dispositivo sin nombre');
+            const safeId = escapeHtml(d.device_id);
+            return `
+              <div class="p-4 border rounded-xl bg-gray-50/60 hover:bg-white transition-all">
+                <div class="flex items-start justify-between gap-3">
+                  <div class="min-w-0">
+                    <p class="text-sm font-semibold text-gray-900 truncate">${safeNombre}</p>
+                    <p class="text-[11px] text-gray-500 font-mono break-all">${safeId}</p>
+                    <p class="text-[10px] text-gray-400 mt-1">Actualizado: ${d.updated_at ? new Date(d.updated_at).toLocaleString('es-DO') : 'Reciente'}</p>
+                  </div>
+                  <span class="text-[10px] uppercase font-bold px-2 py-0.5 rounded-full shrink-0 ${isLabs ? 'bg-emerald-100 text-emerald-700' : 'bg-blue-100 text-blue-700'}">
+                    ${isLabs ? 'Laboratorios' : 'Biblioteca'}
+                  </span>
+                </div>
+                <div class="grid grid-cols-2 gap-2 mt-3">
+                  <button data-device-id="${safeId}" data-location="laboratorios" class="btn-device-location py-1.5 text-xs font-semibold rounded-lg border transition-all ${isLabs ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-white text-gray-700 border-gray-300 hover:bg-gray-100'}">
+                    Laboratorios
+                  </button>
+                  <button data-device-id="${safeId}" data-location="biblioteca" class="btn-device-location py-1.5 text-xs font-semibold rounded-lg border transition-all ${!isLabs ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-gray-700 border-gray-300 hover:bg-gray-100'}">
+                    Biblioteca
+                  </button>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      </div>
+    </div>
+  `;
+
+  if (window.lucide) window.lucide.createIcons();
+
+  const form = document.getElementById('form-device');
+  form?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const deviceId = document.getElementById('device-id').value.trim();
+    const nombre = document.getElementById('device-name').value.trim();
+    const ubicacion = document.getElementById('device-location').value;
+    const submitBtn = document.getElementById('btn-save-device');
+
+    if (!deviceId || !onSaveDevice) return;
+
+    if (submitBtn) {
+      submitBtn.disabled = true;
+      submitBtn.classList.add('opacity-70', 'cursor-not-allowed');
+    }
+
+    try {
+      await onSaveDevice({ device_id: deviceId, nombre, ubicacion });
+      form.reset();
+    } finally {
+      if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.classList.remove('opacity-70', 'cursor-not-allowed');
+      }
+    }
+  });
+
+  document.querySelectorAll('.btn-device-location').forEach((btn) => {
+    btn.addEventListener('click', async (e) => {
+      const deviceId = e.currentTarget.dataset.deviceId;
+      const location = e.currentTarget.dataset.location;
+      if (onChangeLocation) await onChangeLocation(deviceId, location);
+    });
+  });
+}
+
+/**
  * Actualiza el contador/badge de solicitudes pendientes en el menú lateral
  */
 export function updateRequestsBadge(count) {
@@ -964,7 +1105,7 @@ export function getCurrentLocation() {
  * @param {string} activeNavId - ID del elemento nav activo (ej. 'nav-dashboard', 'nav-history', etc.)
  */
 export function setActiveNav(activeNavId) {
-  const navIds = ['nav-dashboard', 'nav-history', 'nav-admin-users', 'nav-admin-requests'];
+  const navIds = ['nav-dashboard', 'nav-history', 'nav-admin-users', 'nav-admin-devices', 'nav-admin-requests'];
 
   navIds.forEach(id => {
     const navItem = document.getElementById(id);

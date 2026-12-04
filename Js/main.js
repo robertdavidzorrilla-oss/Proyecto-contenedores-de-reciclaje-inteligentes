@@ -10,6 +10,7 @@ import {
   setActiveFilter,
   renderDashboard, 
   renderAdminUsersPanel, 
+  renderAdminDevicesPanel,
   renderAdminRequestsPanel,
   updateRequestsBadge, 
   renderReportView, 
@@ -19,6 +20,7 @@ import {
 import { showDashboardSkeleton } from './presentation/skeletonUI.js';
 import { AuthService } from './business/authService.js';
 import { WasteRepository } from './data/wasteRepository.js';
+import { DeviceRepository } from './data/deviceRepository.js';
 import { ReportService } from './business/reportService.js';
 import { AlertService } from './business/alertService.js';
 import { supabase } from './data/supabaseClient.js';
@@ -115,6 +117,40 @@ document.addEventListener('DOMContentLoaded', async () => {
     } catch (err) {
       console.error('Error al cargar solicitudes:', err);
       renderAdminRequestsPanel([], null);
+    }
+  }
+
+  // Función para cargar y renderizar Dispositivos y Ubicaciones (Opción D)
+  async function loadAndRenderDevices() {
+    try {
+      const devices = await DeviceRepository.getAllDevices();
+
+      renderAdminDevicesPanel(
+        devices,
+        async (device) => {
+          try {
+            await DeviceRepository.upsertDevice(device);
+            alert(`✅ Dispositivo ${device.device_id} guardado correctamente.`);
+            await loadAndRenderDevices();
+          } catch (err) {
+            console.error('Error al guardar dispositivo:', err);
+            alert(`Error al guardar el dispositivo: ${err.message}`);
+          }
+        },
+        async (deviceId, location) => {
+          try {
+            await DeviceRepository.updateLocation(deviceId, location);
+            alert(`Ubicación actualizada a ${location === 'biblioteca' ? 'Biblioteca' : 'Laboratorios'}.`);
+            await loadAndRenderDevices();
+          } catch (err) {
+            console.error('Error al actualizar ubicación:', err);
+            alert(`Error al actualizar la ubicación: ${err.message}`);
+          }
+        }
+      );
+    } catch (err) {
+      console.error('Error al cargar dispositivos:', err);
+      renderAdminDevicesPanel([], null, null);
     }
   }
 
@@ -386,7 +422,17 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
   });
 
-  // 5. Clic en "Solicitudes" (Admin - Punto 6)
+  // 5. Clic en "Dispositivos" (Admin - Opción D)
+  document.getElementById('nav-admin-devices')?.addEventListener('click', async (e) => {
+    e.preventDefault();
+    if (AuthService.isAdmin()) {
+      currentNav = 'nav-admin-devices';
+      setActiveNav('nav-admin-devices');
+      await loadAndRenderDevices();
+    }
+  });
+
+  // 6. Clic en "Solicitudes" (Admin - Punto 6)
   document.getElementById('nav-admin-requests')?.addEventListener('click', async (e) => {
     e.preventDefault();
     if (AuthService.isAdmin()) {
