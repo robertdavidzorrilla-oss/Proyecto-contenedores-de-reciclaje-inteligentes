@@ -38,8 +38,8 @@
 const char* WIFI_SSID = "Your SSID";
 const char* WIFI_PASS = "Your Password";
 
-const char* SUPABASE_URL = "https://gdfocbshboptplhjrnsf.supabase.co";
-const char* SUPABASE_KEY = "sb_publishable_fljZACZAlYq2rH4V2KCEjA_w22PatnF";
+const char* SUPABASE_URL = "your-supabase-url.supabase.co";
+const char* SUPABASE_KEY = "your-supabase-key";
 
 const bool WIFI_SIN_DORMIR = true;
 
