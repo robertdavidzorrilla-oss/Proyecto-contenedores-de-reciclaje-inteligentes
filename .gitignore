@@ -22,4 +22,5 @@ npm-debug.log*
 assets/Tablas de base de datos.png
 supabase_alertas_correo_setup.sql
 supabase_dispositivos_setup.sql
+supabase_borrar_datos_hoy.sql
 
