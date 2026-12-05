@@ -3,7 +3,7 @@
  *  Papel / Carton / Plastico
  *  ------------------------------------------------------------
  *  IR      -> SOLO conteo de objetos (caida libre)
- *             DEBOUNCE_IR_MS = 1, MIN_ENTRE_OBJETOS_MS = 5
+ *             DEBOUNCE_IR_MS = 50, MIN_ENTRE_OBJETOS_MS = 400, IR_IDLE_MS = 100
  *  Ultrason -> SOLO nivel de llenado (%)
  *             Margenes: Vacio=23  80%=22  Lleno=17
  *             Estado por PORCENTAJE real:
@@ -89,8 +89,9 @@ const unsigned long GUARDA_ENTRE_SENSORES   = 120;
 const unsigned long RECORDATORIO_ALERTA_MS  = 600000UL;
 
 // --- IR (caida libre) ---
-const unsigned long DEBOUNCE_IR_MS          = 1;
-const unsigned long MIN_ENTRE_OBJETOS_MS    = 5;
+const unsigned long DEBOUNCE_IR_MS          = 50;   // 50 ms de antirrebote
+const unsigned long MIN_ENTRE_OBJETOS_MS    = 400;  // 400 ms entre objetos
+const unsigned long IR_IDLE_MS              = 100;  // debe estar libre 100 ms para rearmar
 
 // ====================== LOGICA DEL NIVEL ======================
 
@@ -203,6 +204,7 @@ volatile unsigned long irUltimoFlancoMs[NUM] = {0, 0, 0};
 bool irReposo[NUM];
 bool irEstadoAnterior[NUM];
 unsigned long irUltimoConteoMs[NUM];
+unsigned long irUltimoLibreMs[NUM] = {0};
 
 void IRAM_ATTR isrIR(void* arg) {
   int i = (int)(intptr_t)arg;
@@ -213,24 +215,35 @@ void IRAM_ATTR isrIR(void* arg) {
 void actualizarIR(int i, bool detectando) {
   unsigned long ahora = millis();
 
-  while (irFlancos[i] > 0) {
+  // Esperar a que la señal se estabilice después del último flanco
+  if (irFlancos[i] > 0) {
+    if (ahora - irUltimoFlancoMs[i] < DEBOUNCE_IR_MS) return;
+
     noInterrupts();
-    irFlancos[i]--;
+    irFlancos[i] = 0;
     interrupts();
+  }
 
-    if (ahora - irUltimoFlancoMs[i] < DEBOUNCE_IR_MS) continue;
+  bool anterior = irEstadoAnterior[i];
+  irEstadoAnterior[i] = detectando;
 
-    bool anterior = irEstadoAnterior[i];
-    irEstadoAnterior[i] = detectando;
+  // Registrar cuándo el sensor queda libre
+  if (!detectando) {
+    if (anterior) irUltimoLibreMs[i] = ahora;
+    return;
+  }
 
-    if (detectando && !anterior) {
-      if (ahora - irUltimoConteoMs[i] < MIN_ENTRE_OBJETOS_MS) continue;
-      conteoPendiente[i] = conteoPendiente[i] + 1;
-      ultimo[i] = ahora;
-      irUltimoConteoMs[i] = ahora;
-      Serial.printf("[IR] %s: objeto detectado (pendiente %d)\n",
-                    nombreDisplay[i], conteoPendiente[i]);
-    }
+  // Contar solo en la transición libre -> detectado
+  if (!anterior) {
+    if (ahora - irUltimoConteoMs[i] < MIN_ENTRE_OBJETOS_MS) return;
+    if (ahora - irUltimoLibreMs[i] < IR_IDLE_MS) return;
+
+    conteoPendiente[i] = conteoPendiente[i] + 1;
+    ultimo[i] = ahora;
+    irUltimoConteoMs[i] = ahora;
+
+    Serial.printf("[IR] %s: objeto detectado (pendiente %d)\n",
+                  nombreDisplay[i], conteoPendiente[i]);
   }
 }
 
@@ -393,6 +406,7 @@ void setup() {
     irFlancos[i] = 0;
     irUltimoFlancoMs[i] = 0;
     irUltimoConteoMs[i] = 0;
+    irUltimoLibreMs[i] = millis();
     attachInterruptArg(pinIR[i], isrIR, (void*)(intptr_t)i, CHANGE);
 
     ultimaMedida[i] = millis() - intervaloMedida;
