@@ -216,3 +216,11 @@ The alert pipeline runs entirely on Supabase, so the ESP32 can trigger an email 
 ##  Authors & Academic Context
 
 Developed for the **Universidad Central del Este (UCE)** like a prototype as part of the Engineering Innovation and Environmental Sustainability initiatives. This prototype will not be permanently at the institution..
+
+---
+
+## 📄 License
+
+This project is licensed under the **MIT License**. See the [LICENSE](LICENSE) file for details.
+
+Copyright © 2026 **Robert David Zorrilla**.
