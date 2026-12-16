@@ -221,6 +221,8 @@ Developed for the **Universidad Central del Este (UCE)** like a prototype as par
 
 ## 📄 License
 
-This project is licensed under the **MIT License**. See the [LICENSE](LICENSE) file for details.
+This project is licensed under the **Apache License, Version 2.0**. See the [LICENSE](LICENSE) file for the full text.
+
+You may obtain a copy of the License at [http://www.apache.org/licenses/LICENSE-2.0](http://www.apache.org/licenses/LICENSE-2.0).
 
 Copyright © 2026 **Robert David Zorrilla**.
